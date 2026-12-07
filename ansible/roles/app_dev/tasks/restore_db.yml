@@ -1,0 +1,40 @@
+- name: Создать каталог для дампов
+  ansible.builtin.file:
+    path: "{{ app_dir }}/restore"
+    state: directory
+    mode: "0700"
+
+- name: Распаковать postgres.tar на ноде
+  ansible.builtin.unarchive:
+    src: postgres.tar
+    dest: "{{ app_dir }}/restore"
+    mode: "0600"
+    extra_opts:
+      - --no-overwrite-dir
+
+- name: Восстановить дамп в подготовленную базу
+  ansible.builtin.shell: |
+    docker compose exec -T postgres sh -ec '
+      db="$1"
+      if [ "$db" = "billing_sandbox_db" ]; then
+        db="${BILLING_DB_NAME:-billing_sandbox_db}"
+      fi
+      exec pg_restore \
+        --username="${POSTGRES_USER:-postgres}" \
+        --dbname="$db" \
+        --single-transaction
+    ' sh {{ item | quote }} < {{ (app_dir ~ '/restore/' ~ item ~ '.dump') | quote }}
+  args:
+    chdir: "{{ app_dir }}"
+  loop:
+    - keycloak_db
+    - source_sandbox_db
+    - extractor_sandbox_db
+    - builder_sandbox_db
+    - deck_sandbox_db
+    - billing_sandbox_db
+    - notification_sandbox_db
+  register: postgres_restore
+  until: postgres_restore.rc == 0
+  retries: 0
+
