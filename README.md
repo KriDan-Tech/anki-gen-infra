@@ -103,6 +103,83 @@ volume и не используйте docker compose down -v. Подготовк
 - **Wildcard и дополнительные имена**: `ACME_EXTRA_DOMAINS` (через пробел, например `*.ecb.tonzer.ru`). При изменении списка доменов выпускается новый сертификат.
 - **Файлы на ноде** (`/srv/myapp`): `certs/` — активная пара; `certs/selfsigned/` — запасной самоподписанный; `acme-data/certificates/<host>-<server>.*` — сертификаты Let's Encrypt и ключ аккаунта ACME. `acme-data/` в git не попадает.
 
+## Dev: TLS и восстановление PostgreSQL
+
+Playbook `ansible/playbooks/app_dev.yml` читает `infra/.env.dev` (или
+`app_env_file`) на контроллере и копирует его с правами `0600` в
+`/srv/myapp/.env.dev`. Compose, первичный выпуск и systemd-продление используют
+именно этот файл, а не prod `.env`. Пишите настройки TLS в виде простых
+`KEY=value` (без кавычек, inline-комментариев и подстановок). Ручное продление
+на dev: `sudo bash /srv/myapp/acme/renew.sh /srv/myapp .env.dev`. При смене
+TLS_MODE, PUBLIC_HOST или ACME_SERVER неподходящая активная пара заменяется
+самоподписанной для текущего PUBLIC_HOST; в режиме Let's Encrypt роль затем
+ставит пару от выбранного ACME-сервера и перечитывает её в nginx.
+
+- **Обычный деплой, существующий том:** даже при наличии архива restore не
+  запускается. Обычный запуск не требует архива или Vault-пароля.
+- **Первый деплой, том отсутствует:** подготовьте доверенный, обычный
+  несжатый tar из семи файлов `pg_dump -Fc`. Путь на контроллере задаётся
+  `app_postgres_restore_archive`, по умолчанию
+  `ansible/roles/app_dev/files/postgres.tar`. Для файла Ansible Vault передайте
+  обычный `--vault-id` / `--ask-vault-pass`. Если backup получен из cron как
+  `.tar.gpg`, сначала расшифруйте его на контроллере в приватный каталог и
+  укажите путь к tar (не передавайте `.gpg` непосредственно роли).
+- **Явное восстановление в существующий том:** остановите прикладные
+  контейнеры и отключите внешних клиентов PostgreSQL; не используйте
+  `down -v`. Запустите playbook с `-e app_postgres_restore=true`. Restore
+  отклоняет занятые базы, активные подключения и prepared transactions;
+  работающие сервисы не останавливаются автоматически. Не запускайте
+  параллельный ручной Compose startup или привилегированных клиентов SQL.
+  Роль не меняет существующие пароли или владельцев. При несоответствии
+  настроек работающего PostgreSQL и `.env.dev` исправьте конфигурацию
+  PostgreSQL до нового запуска восстановления.
+- **Повтор после прерывания:** запустите тот же playbook c тем же содержимым
+  tar, томом и mapping. Pending-запись в
+  `/var/lib/anki-app-dev-restore/pending.json` не пропускает запуск сервисов
+  и автоматически включает restore без `app_postgres_restore=true`.
+  Дампы, уже зафиксированные вместе с маркером транзакции, не импортируются
+  повторно. Не удаляйте журнал и не подменяйте том или архив для обхода
+  отказа. Обычный выход Ansible очищает приватный staging; после жёсткого
+  прерывания контроллера проверьте оставшиеся на ноде каталоги
+  `app-dev-restore-*` в системном временном каталоге.
+
+Пример из `infra/ansible` (при первом запуске опустите
+`app_postgres_restore=true`; при обычном запуске опустите и параметры архива):
+
+```bash
+ansible-playbook -i /path/to/inventory playbooks/app_dev.yml --limit DEV_HOST \
+  -e app_postgres_restore=true \
+  -e app_postgres_restore_archive=/private/postgres.tar \
+  -e app_postgres_restore_source_billing_db=billing_live_db
+```
+
+Архив содержит только `keycloak_db.dump`, `source_sandbox_db.dump`,
+`extractor_sandbox_db.dump`, `builder_sandbox_db.dump`, `deck_sandbox_db.dump`,
+`notification_sandbox_db.dump` и один billing dump. Billing-файл по умолчанию
+`billing_sandbox_db.dump`; если исходное имя другое, передайте
+`app_postgres_restore_source_billing_db`. Целевое имя всегда определяется
+`BILLING_DB_NAME` из dev-конфигурации. Допускаются плоские имена с префиксом
+`./`, как в cron-архиве. SQL выполняется только после проверки всех семи дампов
+и готовности отдельного контейнера PostgreSQL. Используйте дампы только от
+доверенного источника: дамп содержит исполняемый SQL. Схема `app_dev_restore`
+зарезервирована для учета восстановления; исключайте её из создаваемых
+вручную дампов для переноса с ранее восстановленного dev.
+
+**Источники проверки API (без запуска деплоя):** [PostgreSQL 17 pg_restore](https://www.postgresql.org/docs/17/app-pgrestore.html),
+[psql](https://www.postgresql.org/docs/17/app-psql.html),
+[ALTER DATABASE](https://www.postgresql.org/docs/17/sql-alterdatabase.html),
+[pg_control_system](https://www.postgresql.org/docs/17/functions-info.html) и
+[формат TOC](https://github.com/postgres/postgres/blob/REL_17_STABLE/src/bin/pg_dump/pg_backup_archiver.c);
+[Docker Compose v5.7.0](https://github.com/docker/compose/tree/v5.7.0/cmd/compose)
+и [метки Compose-томов](https://github.com/docker/compose/blob/v5.7.0/pkg/compose/create.go);
+[Docker CLI v29.9.3 volume](https://github.com/docker/cli/tree/v29.9.3/cli/command/volume);
+[Python 3.12 tarfile](https://docs.python.org/3.12/library/tarfile.html).
+Версии Ansible Core и collections не закреплены в репозитории. Документация
+[Core 2.19 script](https://docs.ansible.com/projects/ansible-core/2.19/collections/ansible/builtin/script_module.html),
+[Core 2.19 copy](https://docs.ansible.com/projects/ansible-core/2.19/collections/ansible/builtin/copy_module.html)
+и [community.crypto x509 info](https://docs.ansible.com/projects/ansible/latest/collections/community/crypto/x509_certificate_info_module.html)
+служит справкой, но не подтверждает версии на контроллере.
+
 ## Проверка каркаса (критерии готовности этапа 1)
 
 Каждый Java-сервис при старте объявляет свою топологию AMQP и предоставляет тестовый эндпоинт

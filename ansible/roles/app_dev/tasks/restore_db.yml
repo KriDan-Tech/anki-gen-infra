@@ -1,0 +1,49 @@
+# UNVERIFIED: ansible-core version is not pinned in this repo.
+- name: Determine whether PostgreSQL needs restore
+  ansible.builtin.script:
+    cmd: >-
+      restore.py probe {{ app_dir | quote }}
+      {{ (app_dir ~ '/' ~ (app_env_file | basename)) | quote }}
+      {{ (app_dir ~ '/' ~ app_compose_file) | quote }}
+      {{ '--explicit' if (app_postgres_restore | bool) else '' }}
+    executable: python3
+  register: app_restore_probe
+  changed_when: false
+
+- name: Stage and restore the PostgreSQL backup
+  when: (app_restore_probe.stdout | default('') | trim) == 'restore'
+  block:
+    - name: Create a private staging directory for decrypted data
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: app-dev-restore-
+      register: app_restore_stage
+
+    - name: Decrypt and copy the backup into private staging
+      ansible.builtin.copy:
+        src: "{{ app_postgres_restore_archive }}"
+        dest: "{{ app_restore_stage.path }}/postgres.tar"
+        decrypt: true
+        mode: "0600"
+      no_log: true
+      diff: false
+
+    - name: Restore before starting application services
+      ansible.builtin.script:
+        cmd: >-
+          restore.py restore {{ app_dir | quote }}
+          {{ (app_dir ~ '/' ~ (app_env_file | basename)) | quote }}
+          {{ (app_dir ~ '/' ~ app_compose_file) | quote }}
+          --archive {{ (app_restore_stage.path ~ '/postgres.tar') | quote }}
+          --billing-source {{ app_postgres_restore_source_billing_db | quote }}
+          {{ '--explicit' if (app_postgres_restore | bool) else '' }}
+        executable: python3
+      register: app_restore_result
+      changed_when: (app_restore_result.stdout | trim) == 'restored'
+
+  always:
+    - name: Remove decrypted backup staging
+      ansible.builtin.file:
+        path: "{{ app_restore_stage.path }}"
+        state: absent
+      when: app_restore_stage.path is defined

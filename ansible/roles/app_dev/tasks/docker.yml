@@ -1,0 +1,25 @@
+# Startup uses the same host lock as restore; the gate refuses a pending restore.
+- name: Собрать образы и запустить стек
+  # UNVERIFIED: ansible-core version is not pinned in this repo.
+  ansible.builtin.script:
+    cmd: >-
+      restore.py up {{ app_dir | quote }}
+      {{ (app_dir ~ '/' ~ (app_env_file | basename)) | quote }}
+      {{ (app_dir ~ '/' ~ app_compose_file) | quote }}
+    executable: python3
+
+# bind-mount конфига и сертификата compose не отслеживает: без рестарта proxy новые файлы не применятся
+- name: Перезапустить proxy при смене конфига или сертификата
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --project-directory
+      - "{{ app_dir }}"
+      - --env-file
+      - "{{ app_dir }}/{{ app_env_file | basename }}"
+      - -f
+      - "{{ app_dir }}/{{ app_compose_file }}"
+      - restart
+      - proxy
+  when: (app_proxy_conf | default({})) is changed or (app_tls_active_crt | default({})) is changed or (app_tls_active_key | default({})) is changed

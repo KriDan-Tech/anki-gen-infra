@@ -1,0 +1,12 @@
+- name: Docker install
+  hosts: dev-nodes
+  become: true
+  roles:
+    - geerlingguy.docker
+
+- name: App install and startup
+  hosts: dev-nodes
+  become: true
+  roles:
+    - role: app_dev
+      tags: app_dev

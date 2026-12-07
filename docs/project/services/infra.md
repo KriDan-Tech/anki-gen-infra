@@ -3,6 +3,17 @@
 ## Владение и эксплуатационные контексты
 Сборка локального polyrepo: compose, Postgres, RabbitMQ, volumes, reverse proxy, automation/ACME и VM-only tooling. Соседние contexts (infra, ansible, proxy) имеют свои operating boundary; документация запуска — в `infra/README.md`.
 
+## Dev startup и restore — исходники 2026-12-07
+
+В `infra/ansible/roles/app_dev/tasks/{preparation,certs,restore_db,docker,acme}.yml`
+и `infra/ansible/roles/app_dev/files/restore.py` dev TLS и Compose используют
+`.env.dev`. Пока PostgreSQL restore для нового тома или pending операции
+не закончен, роль не запускает прикладной стек. Обычный redeploy существующего
+тома пропускает restore; опция для существующего тома требует пустые
+целевые базы либо совпадающие маркеры этой операции. Контракт архива и
+команды оператора — в разделе [Dev: TLS и восстановление PostgreSQL](../../infra/README.md#dev-tls-и-восстановление-postgresql).
+Статический осмотр исходников: runtime/состояние deployed стенда не проверялось.
+
 ## Наблюдаемая реализация (2026-11-18)
 `infra/.env.example` содержит общий SMTP contract; default `infra/docker-compose.yml` передаёт значения Keycloak для ручного compare, но realm JSON остаётся baked-in из `auth-keycloak/Dockerfile`. Для first import доступен `auth-keycloak/provision-smtp.py --prepare-import` и отдельный необязательный `infra/docker-compose.smtp-import.yml`: оператор явно готовит protected runtime export и передаёт overlay в Compose. Bind скрывает baked-in import directory только в таком запуске; default dev flow и Ansible automation не затронуты. Генерация не вызывает Keycloak Admin/SMTP и не отправляет тестовое письмо; существующий realm повторным импортом не обновляется. Runtime/deployed config не проверялся. `--check` по-прежнему аутентифицируется и читает realm; возможны session/audit side effects, конфигурация и доставка не меняются. Явный `--apply` использует kcadm из выбранного Compose service и не меняет Compose или Ansible defaults.
 

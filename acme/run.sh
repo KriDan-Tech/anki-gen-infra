@@ -50,7 +50,8 @@ set -- "$@" --no-random-sleep --force-cert-domains
 /lego "$@" --dns.propagation.wait 120s
 
 # установка в активную пару: сначала ключ, затем сертификат (mv внутри одного каталога)
-if ! cmp -s "/data/certificates/$CERT_NAME.crt" /certs/tls.crt; then
+if ! cmp -s "/data/certificates/$CERT_NAME.crt" /certs/tls.crt ||
+   ! cmp -s "/data/certificates/$CERT_NAME.key" /certs/tls.key; then
     install -m 0600 "/data/certificates/$CERT_NAME.key" /certs/.tls.key.tmp
     install -m 0644 "/data/certificates/$CERT_NAME.crt" /certs/.tls.crt.tmp
     mv /certs/.tls.key.tmp /certs/tls.key
