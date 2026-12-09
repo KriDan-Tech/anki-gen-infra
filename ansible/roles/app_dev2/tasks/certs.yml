@@ -4,15 +4,15 @@
     name: python3-cryptography
     state: present
 
-- name: Прочитать PUBLIC_HOST и настройки TLS из infra/.env
+- name: Прочитать PUBLIC_HOST и настройки TLS из infra/.env.dev
   ansible.builtin.set_fact:
-    app_public_host: "{{ lookup('ansible.builtin.ini', 'PUBLIC_HOST', file=app_infra_root ~ '/.env', type='properties') }}"
-    app_tls_mode: "{{ lookup('ansible.builtin.ini', 'TLS_MODE', file=app_infra_root ~ '/.env', type='properties', default='selfsigned') }}"
-    app_acme_server: "{{ lookup('ansible.builtin.ini', 'ACME_SERVER', file=app_infra_root ~ '/.env', type='properties', default='letsencrypt-staging') }}"
-    app_selectel_username: "{{ lookup('ansible.builtin.ini', 'SELECTELV2_USERNAME', file=app_infra_root ~ '/.env', type='properties', default='') }}"
-    app_selectel_password: "{{ lookup('ansible.builtin.ini', 'SELECTELV2_PASSWORD', file=app_infra_root ~ '/.env', type='properties', default='') }}"
-    app_selectel_account_id: "{{ lookup('ansible.builtin.ini', 'SELECTELV2_ACCOUNT_ID', file=app_infra_root ~ '/.env', type='properties', default='') }}"
-    app_selectel_project_id: "{{ lookup('ansible.builtin.ini', 'SELECTELV2_PROJECT_ID', file=app_infra_root ~ '/.env', type='properties', default='') }}"
+    app_public_host: "{{ lookup('ansible.builtin.ini', 'PUBLIC_HOST', file=app_infra_root ~ '/.env.dev', type='properties') }}"
+    app_tls_mode: "{{ lookup('ansible.builtin.ini', 'TLS_MODE', file=app_infra_root ~ '/.env.dev', type='properties', default='selfsigned') }}"
+    app_acme_server: "{{ lookup('ansible.builtin.ini', 'ACME_SERVER', file=app_infra_root ~ '/.env.dev', type='properties', default='letsencrypt-staging') }}"
+    app_selectel_username: "{{ lookup('ansible.builtin.ini', 'SELECTELV2_USERNAME', file=app_infra_root ~ '/.env.dev', type='properties', default='') }}"
+    app_selectel_password: "{{ lookup('ansible.builtin.ini', 'SELECTELV2_PASSWORD', file=app_infra_root ~ '/.env.dev', type='properties', default='') }}"
+    app_selectel_account_id: "{{ lookup('ansible.builtin.ini', 'SELECTELV2_ACCOUNT_ID', file=app_infra_root ~ '/.env.dev', type='properties', default='') }}"
+    app_selectel_project_id: "{{ lookup('ansible.builtin.ini', 'SELECTELV2_PROJECT_ID', file=app_infra_root ~ '/.env.dev', type='properties', default='') }}"
 
 # проверка до выпуска: в режиме letsencrypt нужен домен, сервер ACME и учётные данные Selectel
 - name: Проверить настройки TLS
@@ -25,7 +25,7 @@
       - app_tls_mode != 'letsencrypt' or (app_selectel_password | length) > 0
       - app_tls_mode != 'letsencrypt' or (app_selectel_account_id | length) > 0
       - app_tls_mode != 'letsencrypt' or (app_selectel_project_id | length) > 0
-    fail_msg: "Неверные настройки TLS (TLS_MODE, ACME_SERVER, PUBLIC_HOST, SELECTELV2_*): исправьте в infra/.env"
+    fail_msg: "Неверные настройки TLS (TLS_MODE, ACME_SERVER, PUBLIC_HOST, SELECTELV2_*): исправьте в infra/.env.dev"
 
 # IPv4 или IPv6 → IP:, иначе DNS:; плюс localhost для локальной проверки
 - name: Вычислить SAN сертификата
