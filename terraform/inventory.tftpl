@@ -1,20 +1,11 @@
-[app-nodes]
-%{ for name, vm in vms ~}
-%{ if vm.group == "app-prod" ~}
-${name} ansible_host=${vm.ip}
+%{ for index, group in groups ~}
+%{ if index > 0 ~}
+
+%{ endif ~}
+[${group}]
+%{ for name, host in hosts ~}
+%{ if host.group == group ~}
+${name} ansible_host=${host.ip}
 %{ endif ~}
 %{ endfor ~}
-
-[subway-service]
-%{ for name, vm in vms ~}
-%{ if vm.group == "subway-prod" ~}
-${name} ansible_host=${vm.ip}
-%{ endif ~}
-%{ endfor ~}
-
-[metrics]
-%{ for name, vm in vms ~}
-%{ if vm.group == "metrics" ~}
-${name} ansible_host=${vm.ip}
-%{ endif ~}
 %{ endfor ~}

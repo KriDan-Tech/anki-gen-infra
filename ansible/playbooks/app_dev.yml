@@ -1,12 +1,12 @@
 - name: Docker install
-  hosts: dev-nodes
+  hosts: app-staging
   become: true
   roles:
     - geerlingguy.docker
 
 - name: App install and startup
-  hosts: dev-nodes
+  hosts: app-staging
   become: true
   roles:
-    - role: app_dev
-      tags: app_dev
+    - role: app_dev2
+      tags: app_dev2

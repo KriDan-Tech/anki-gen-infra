@@ -32,7 +32,7 @@ app_repos:
     version: dev
   - name: anki-web-frontend
     url: git@github.com:KriDan-Tech/anki-web-frontend.git
-    version: dev
+    version: feat/admin-promos
   - name: anki-gen-card-builder
     url: git@github.com:KriDan-Tech/anki-gen-card-builder.git
     version: dev
@@ -41,4 +41,4 @@ app_repos:
     version: dev
   - name: anki-gen-billing-service
     url: git@github.com:KriDan-Tech/anki-gen-billing-service.git
-    version: dev
+    version: feat/admin-promos
