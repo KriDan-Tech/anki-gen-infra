@@ -1,0 +1,6 @@
+---
+- name: Precreate ecb-metrics WireGuard configuration
+  hosts: ecb-metrics
+  become: true
+  roles:
+    - wireguard-precreate

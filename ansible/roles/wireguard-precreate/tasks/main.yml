@@ -1,0 +1,201 @@
+---
+- name: Install WireGuard tools and runtime utilities
+  ansible.builtin.package:
+    name:
+      - wireguard-tools
+      - iproute2
+      - util-linux
+      - python3
+    state: present
+
+- name: Create protected WireGuard configuration directory
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Check whether server configuration exists
+  ansible.builtin.stat:
+    path: /etc/wireguard/ecb-metrics.conf
+    get_checksum: false
+    get_mime: false
+  register: wireguard_precreate_server_stat
+
+- name: Require an endpoint when initial configuration is absent
+  ansible.builtin.assert:
+    that:
+      - wireguard_precreate_endpoint_host is defined
+      - (wireguard_precreate_endpoint_host | string | length) > 0
+    fail_msg: "Set wireguard_precreate_endpoint_host to a DNS name or bare IPv4 address before creating the initial configs."
+  when: not ansible_check_mode and not wireguard_precreate_server_stat.stat.exists
+
+- name: Generate initial server and client configurations
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    dir=/etc/wireguard
+    exec 9<"$dir"
+    flock 9
+    if [[ -e "$dir/ecb-metrics.conf" || -L "$dir/ecb-metrics.conf" ]]; then exit 0; fi
+
+    python3 - <<'PY'
+    import ipaddress, os, re, sys
+    host = os.environ["WG_ENDPOINT"]
+    if (not host or any(c.isspace() or ord(c) < 32 for c in host)
+            or host.startswith("-") or ":" in host):
+        sys.exit("Invalid endpoint host")
+    try:
+        ipaddress.IPv4Address(host)
+    except ipaddress.AddressValueError:
+        label = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+        if (len(host) > 253 or re.fullmatch(r"[0-9.]+", host)
+                or not all(re.fullmatch(label, part) for part in host.split("."))):
+            sys.exit("Invalid DNS endpoint host")
+    addrs = []
+    for key in ("WG_SERVER_ADDRESS", "WG_CLIENT_ADDRESS"):
+        try:
+            addr = ipaddress.ip_interface(os.environ[key])
+        except ValueError:
+            sys.exit("WireGuard addresses must be valid IPv4 /24 addresses")
+        if addr.version != 4 or addr.network.prefixlen != 24 or str(addr) != os.environ[key]:
+            sys.exit("WireGuard addresses must be valid IPv4 /24 addresses")
+        if addr.ip in (addr.network.network_address, addr.network.broadcast_address):
+            sys.exit("WireGuard peer addresses cannot be network or broadcast addresses")
+        addrs.append(addr)
+    if addrs[0].ip == addrs[1].ip or addrs[0].network != addrs[1].network:
+        sys.exit("WireGuard peer addresses must differ and share one /24 subnet")
+    try:
+        for key in ("WG_PORT", "WG_KEEPALIVE"):
+            if not re.fullmatch(r"0|[1-9][0-9]{0,4}", os.environ[key]):
+                raise ValueError
+        port = int(os.environ["WG_PORT"])
+        keepalive = int(os.environ["WG_KEEPALIVE"])
+        if not 1 <= port <= 65535 or not 0 <= keepalive <= 65535:
+            raise ValueError
+    except ValueError:
+        sys.exit("Invalid WireGuard port or keepalive")
+    PY
+
+    host=$WG_ENDPOINT
+    server_addr=$WG_SERVER_ADDRESS
+    client_addr=$WG_CLIENT_ADDRESS
+    port=$WG_PORT
+    keepalive=$WG_KEEPALIVE
+
+    server_key=$(wg genkey); client_key=$(wg genkey)
+    server_pub=$(printf '%s' "$server_key" | wg pubkey)
+    client_pub=$(printf '%s' "$client_key" | wg pubkey)
+    server_tmp=$(mktemp "$dir/.ecb-metrics.server.XXXXXX")
+    client_tmp=$(mktemp "$dir/.ecb-metrics.client.XXXXXX")
+    cleanup() { rm -f -- "${server_tmp:-}" "${client_tmp:-}"; }
+    trap cleanup EXIT
+    server_ip=${server_addr%/24}; client_ip=${client_addr%/24}
+    printf '[Interface]\nPrivateKey = %s\nAddress = %s\nListenPort = %s\n\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32\n' \
+      "$server_key" "$server_addr" "$port" "$client_pub" "$client_ip" >"$server_tmp"
+    printf '[Interface]\nPrivateKey = %s\nAddress = %s\n\n[Peer]\nPublicKey = %s\nEndpoint = %s:%s\nAllowedIPs = %s/32\nPersistentKeepalive = %s\n' \
+      "$client_key" "$client_addr" "$server_pub" "$host" "$port" "$server_ip" "$keepalive" >"$client_tmp"
+    chmod 0600 "$server_tmp" "$client_tmp"
+    chown root:root "$server_tmp" "$client_tmp"
+    mv -fT -- "$client_tmp" "$dir/blackbox.conf"; client_tmp=
+    mv -fT -- "$server_tmp" "$dir/ecb-metrics.conf"; server_tmp=
+    printf generated
+  args:
+    executable: /bin/bash
+  environment:
+    WG_ENDPOINT: "{{ wireguard_precreate_endpoint_host | default('') }}"
+    WG_SERVER_ADDRESS: "{{ wireguard_precreate_server_address }}"
+    WG_CLIENT_ADDRESS: "{{ wireguard_precreate_client_address }}"
+    WG_PORT: "{{ wireguard_precreate_port | string }}"
+    WG_KEEPALIVE: "{{ wireguard_precreate_keepalive | string }}"
+  when: not ansible_check_mode and not wireguard_precreate_server_stat.stat.exists
+  no_log: true
+  diff: false
+  register: wireguard_precreate_generation
+  changed_when: wireguard_precreate_generation.stdout == 'generated'
+
+- name: Check whether the systemd unit is active
+  ansible.builtin.command:
+    argv: [systemctl, is-active, wg-quick@ecb-metrics.service]
+  register: wireguard_precreate_unit_active
+  changed_when: false
+  failed_when: wireguard_precreate_unit_active.stdout not in ['active', 'inactive', 'failed']
+  when: not ansible_check_mode
+
+- name: Check whether the WireGuard interface exists
+  ansible.builtin.command:
+    argv: [wg, show, interfaces]
+  register: wireguard_precreate_interfaces
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Ensure WireGuard starts at boot
+  ansible.builtin.systemd_service:
+    name: wg-quick@ecb-metrics.service
+    enabled: true
+  when: not ansible_check_mode
+
+- name: Restart active managed tunnel when regenerated or missing its interface
+  ansible.builtin.systemd_service:
+    name: wg-quick@ecb-metrics.service
+    state: restarted
+  when:
+    - not ansible_check_mode
+    - wireguard_precreate_unit_active.stdout == 'active'
+    - wireguard_precreate_generation is changed or 'ecb-metrics' not in wireguard_precreate_interfaces.stdout.split()
+
+- name: Remove stale WireGuard interface before starting regenerated config
+  ansible.builtin.command:
+    argv: [ip, link, delete, dev, ecb-metrics, type, wireguard]
+  when:
+    - not ansible_check_mode
+    - wireguard_precreate_unit_active.stdout != 'active'
+    - wireguard_precreate_generation is changed
+    - "'ecb-metrics' in wireguard_precreate_interfaces.stdout.split()"
+
+- name: Start managed unit when inactive and no unmanaged interface is present
+  ansible.builtin.systemd_service:
+    name: wg-quick@ecb-metrics.service
+    state: started
+  when:
+    - not ansible_check_mode
+    - wireguard_precreate_unit_active.stdout != 'active'
+    - "'ecb-metrics' not in wireguard_precreate_interfaces.stdout.split() or wireguard_precreate_generation is changed"
+
+- name: Check final WireGuard interfaces
+  ansible.builtin.command:
+    argv: [wg, show, interfaces]
+  register: wireguard_precreate_interfaces_after
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Read WireGuard interface link flags
+  ansible.builtin.command:
+    argv: [ip, -o, link, show, dev, ecb-metrics]
+  register: wireguard_precreate_link
+  changed_when: false
+  when: not ansible_check_mode and 'ecb-metrics' in wireguard_precreate_interfaces_after.stdout.split()
+
+- name: Restore interface UP state if needed
+  ansible.builtin.command:
+    argv: [ip, link, set, dev, ecb-metrics, up]
+  when:
+    - not ansible_check_mode
+    - "'ecb-metrics' in wireguard_precreate_interfaces_after.stdout.split()"
+    - "'UP' not in wireguard_precreate_link.stdout.split('<', 1)[1].split('>', 1)[0].split(',')"
+
+- name: Read final interface link flags after repair
+  ansible.builtin.command:
+    argv: [ip, -o, link, show, dev, ecb-metrics]
+  register: wireguard_precreate_link_after
+  changed_when: false
+  when: not ansible_check_mode and 'ecb-metrics' in wireguard_precreate_interfaces_after.stdout.split()
+
+- name: Verify the WireGuard interface is present and UP
+  ansible.builtin.assert:
+    that:
+      - "'ecb-metrics' in wireguard_precreate_interfaces_after.stdout.split()"
+      - "'UP' in wireguard_precreate_link_after.stdout.split('<', 1)[1].split('>', 1)[0].split(',')"
+    fail_msg: "The ecb-metrics WireGuard interface is not present and UP after reconciliation."
+  when: not ansible_check_mode

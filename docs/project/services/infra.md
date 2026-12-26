@@ -1,5 +1,17 @@
 # infra
 
+## WireGuard для Blackbox Exporter (metrics-2, 2026-12-26)
+
+Отдельный [плейбук](../../../ansible/playbooks/wireguard-precreate.yml) запускает
+[роль wireguard-precreate](../../../ansible/roles/wireguard-precreate/README.md)
+только на `ecb-metrics`. По исходникам, отсутствие `/etc/wireguard/ecb-metrics.conf`
+означает ротацию обеих пар ключей и замену `blackbox.conf`. Для генерации нужен
+публичный адрес сервера в `wireguard_precreate_endpoint_host`. Новый клиентский
+конфиг передают защищённым каналом отдельно. При наличии серверного файла
+генерация пропускается, запуск серверного туннеля и автозапуск проверяются
+при каждом применении. Обычный деплой, firewall и внешний VPS роль не меняет.
+Фактическое состояние серверов и доступность туннеля не проверялись.
+
 ## Владение и эксплуатационные контексты
 Сборка локального polyrepo: compose, Postgres, RabbitMQ, volumes, reverse proxy, automation/ACME и VM-only tooling. Соседние contexts (infra, ansible, proxy) имеют свои operating boundary; документация запуска — в `infra/README.md`.
 

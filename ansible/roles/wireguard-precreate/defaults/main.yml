@@ -1,0 +1,5 @@
+---
+wireguard_precreate_server_address: "10.44.0.1/24"
+wireguard_precreate_client_address: "10.44.0.2/24"
+wireguard_precreate_port: 51820
+wireguard_precreate_keepalive: 25

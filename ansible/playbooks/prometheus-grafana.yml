@@ -8,6 +8,11 @@
   hosts: ecb-metrics
   become: true
   roles:
+    # Opt in with --tags wireguard-precreate. Initial generation requires
+    # -e wireguard_precreate_endpoint_host=<public DNS name or IPv4>.
+    - role: wireguard-precreate
+      tags: [never, wireguard-precreate]
+
     - role: prometheus_grafana
       tags: prometheus_grafana
 
