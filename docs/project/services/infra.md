@@ -3,6 +3,9 @@
 ## Владение и эксплуатационные контексты
 Сборка локального polyrepo: compose, Postgres, RabbitMQ, volumes, reverse proxy, automation/ACME и VM-only tooling. Соседние contexts (infra, ansible, proxy) имеют свои operating boundary; документация запуска — в `infra/README.md`.
 
+## Prometheus: цели опроса (2026-12-26, по исходникам)
+В роли `infra/ansible/roles/prometheus_grafana/` список `prometheus_targets` задан в `defaults/main.yml`. Для каждого элемента `templates/prometheus.yml.j2` создаёт отдельную задачу опроса: `job_name` — уникальное имя, `target` — адрес в формате `host:port`. Имя `prometheus` занято самомониторингом. Чтобы оставить только его, задайте `prometheus_targets: []`. Для опроса Traefik добавьте его в список явно. Доступность целей не проверялась.
+
 ## Наблюдаемая реализация (2026-11-18)
 `infra/.env.example` содержит общий SMTP contract; default `infra/docker-compose.yml` передаёт значения Keycloak для ручного compare, но realm JSON остаётся baked-in из `auth-keycloak/Dockerfile`. Для first import доступен `auth-keycloak/provision-smtp.py --prepare-import` и отдельный необязательный `infra/docker-compose.smtp-import.yml`: оператор явно готовит protected runtime export и передаёт overlay в Compose. Bind скрывает baked-in import directory только в таком запуске; default dev flow и Ansible automation не затронуты. Генерация не вызывает Keycloak Admin/SMTP и не отправляет тестовое письмо; существующий realm повторным импортом не обновляется. Runtime/deployed config не проверялся. `--check` по-прежнему аутентифицируется и читает realm; возможны session/audit side effects, конфигурация и доставка не меняются. Явный `--apply` использует kcadm из выбранного Compose service и не меняет Compose или Ansible defaults.
 
