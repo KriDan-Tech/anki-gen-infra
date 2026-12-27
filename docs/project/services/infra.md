@@ -55,7 +55,7 @@ blackbox_targets:
   - host: ecb.tonzer.ru
     modules: [http_2xx, icmp]
   - host: devecb.tonzer.ru
-    modules: [http_2xx, icmp]
+    modules: [http_403, icmp]
   - host: mail.ecb.tonzer.ru
     modules: [http_403]
   - host: ecb.tonzer.ru/billing-admin
@@ -64,7 +64,7 @@ blackbox_targets:
 
 Указывайте домен без схемы. Путь допустим только для целей без ICMP.
 Если inventory задаёт `blackbox_targets`, он заменяет весь список.
-Для каждой HTTPS-цели выберите один модуль. Для почты и админки ожидается
+Для каждой HTTPS-цели выберите один модуль. Для dev-стенда, почты и админки ожидается
 прямой ответ 403 с внешнего узла, без перехода по редиректам. Это проверка
 ограничения доступа, а не работоспособности приложения за ним. В nginx для
 `/billing-admin` действует `ADMIN_ALLOWED_CIDR` (`proxy/templates/default.conf.template`).

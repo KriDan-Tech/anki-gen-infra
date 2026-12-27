@@ -1,7 +1,7 @@
 {% set blackbox_exporter = blackbox_exporter | default('10.44.0.2:9115') %}
 {% set blackbox_targets = blackbox_targets | default([
   {'host': 'ecb.tonzer.ru', 'modules': ['http_2xx', 'icmp']},
-  {'host': 'devecb.tonzer.ru', 'modules': ['http_2xx', 'icmp']},
+  {'host': 'devecb.tonzer.ru', 'modules': ['http_403', 'icmp']},
   {'host': 'mail.ecb.tonzer.ru', 'modules': ['http_403']},
   {'host': 'ecb.tonzer.ru/billing-admin', 'modules': ['http_403']}
 ]) %}
