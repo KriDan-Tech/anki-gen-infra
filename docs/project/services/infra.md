@@ -1,5 +1,33 @@
 # infra
 
+## Внешние проверки Blackbox (metrics-2, 2026-12-27)
+
+В роли `prometheus_grafana` задача `Deploy prometheus config` использует
+[отдельный шаблон Blackbox](../../../ansible/roles/prometheus_grafana/templates/prometheus-blackbox.yml.j2).
+Он включает исходный `prometheus.yml.j2` без изменений и продолжает список
+`scrape_configs` в конце файла. Обычные цели `prometheus_targets` не меняются.
+Имя `blackbox-probe` зарезервировано для запросов к `/probe`, а не к `/metrics`.
+
+Параметры по умолчанию можно переопределить в inventory для `ecb-metrics`:
+
+```yaml
+blackbox_exporter: "10.44.0.2:9115"
+blackbox_targets:
+  - host: ecb.tonzer.ru
+    modules: [http_2xx, icmp]
+  - host: devecb.tonzer.ru
+    modules: [http_2xx, icmp]
+```
+
+Указывайте домен без схемы и непустой список модулей из примера.
+Каждые 30 с Prometheus запрашивает у экспортёра проверку каждого выбранного
+модуля (тайм-аут опроса 12 с). Для `http_2xx` добавляется `https://`.
+В Grafana используйте `probe_success{job="blackbox-probe"}`, метки `instance`
+и `target` содержат цель, `protocol` — `https` или `icmp`. Значение 0 означает
+неуспешную пробу; `up` отражает успешность сбора метрик. Для отключения
+только этих проверок задайте `blackbox_targets: []`. Описание по исходникам,
+не подтверждение развёртывания или доступности целей.
+
 ## Экспортёры на узле приложения (metrics-2, 2026-12-27)
 
 В [Compose](../../../docker-compose.yml) cAdvisor v0.62.0 публикует порт 8080
@@ -29,7 +57,7 @@
 Сборка локального polyrepo: compose, Postgres, RabbitMQ, volumes, reverse proxy, automation/ACME и VM-only tooling. Соседние contexts (infra, ansible, proxy) имеют свои operating boundary; документация запуска — в `infra/README.md`.
 
 ## Prometheus: цели опроса (2026-12-26, по исходникам)
-В роли `infra/ansible/roles/prometheus_grafana/` список `prometheus_targets` задан в `defaults/main.yml`. Для каждого элемента `templates/prometheus.yml.j2` создаёт отдельную задачу опроса: `job_name` — уникальное имя, `target` — адрес в формате `host:port`. Имя `prometheus` занято самомониторингом. Чтобы оставить только его, задайте `prometheus_targets: []`. Для опроса Traefik добавьте его в список явно. Доступность целей не проверялась.
+В роли `infra/ansible/roles/prometheus_grafana/` список `prometheus_targets` задан в `defaults/main.yml`. Для каждого элемента `templates/prometheus.yml.j2` создаёт отдельную задачу опроса: `job_name` — уникальное имя, `target` — адрес в формате `host:port`. Имя `prometheus` занято самомониторингом. Чтобы оставить только его, задайте `prometheus_targets: []` и `blackbox_targets: []`. Для опроса Traefik добавьте его в список явно. Доступность целей не проверялась.
 
 ## Наблюдаемая реализация (2026-11-18)
 `infra/.env.example` содержит общий SMTP contract; default `infra/docker-compose.yml` передаёт значения Keycloak для ручного compare, но realm JSON остаётся baked-in из `auth-keycloak/Dockerfile`. Для first import доступен `auth-keycloak/provision-smtp.py --prepare-import` и отдельный необязательный `infra/docker-compose.smtp-import.yml`: оператор явно готовит protected runtime export и передаёт overlay в Compose. Bind скрывает baked-in import directory только в таком запуске; default dev flow и Ansible automation не затронуты. Генерация не вызывает Keycloak Admin/SMTP и не отправляет тестовое письмо; существующий realm повторным импортом не обновляется. Runtime/deployed config не проверялся. `--check` по-прежнему аутентифицируется и читает realm; возможны session/audit side effects, конфигурация и доставка не меняются. Явный `--apply` использует kcadm из выбранного Compose service и не меняет Compose или Ansible defaults.

@@ -1,0 +1,34 @@
+{% set blackbox_exporter = blackbox_exporter | default('10.44.0.2:9115') %}
+{% set blackbox_targets = blackbox_targets | default([
+  {'host': 'ecb.tonzer.ru', 'modules': ['http_2xx', 'icmp']},
+  {'host': 'devecb.tonzer.ru', 'modules': ['http_2xx', 'icmp']}
+]) %}
+{% include 'prometheus.yml.j2' %}
+{% if blackbox_targets %}
+
+  - job_name: blackbox-probe
+    scrape_interval: 30s
+    scrape_timeout: 12s
+    metrics_path: /probe
+    static_configs:
+{% for target_config in blackbox_targets %}{% if 'http_2xx' in target_config.modules %}
+      - targets: [{{ ('https://' ~ target_config.host) | to_json }}]
+        labels:
+          __param_module: {{ 'http_2xx' | to_json }}
+          protocol: {{ 'https' | to_json }}
+{% endif %}{% if 'icmp' in target_config.modules %}
+      - targets: [{{ target_config.host | to_json }}]
+        labels:
+          __param_module: {{ 'icmp' | to_json }}
+          protocol: {{ 'icmp' | to_json }}
+{% endif %}{% endfor %}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__address__]
+        target_label: instance
+      - source_labels: [__address__]
+        target_label: target
+      - target_label: __address__
+        replacement: {{ blackbox_exporter | to_json }}
+{% endif %}

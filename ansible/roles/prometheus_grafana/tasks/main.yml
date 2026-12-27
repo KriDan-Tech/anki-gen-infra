@@ -21,7 +21,7 @@
 
 - name: Deploy prometheus config
   ansible.builtin.template:
-    src: prometheus.yml.j2
+    src: prometheus-blackbox.yml.j2
     dest: "{{ metrics_dir }}/prometheus/prometheus.yml"
     owner: root
     group: root
