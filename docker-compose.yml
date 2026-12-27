@@ -464,10 +464,10 @@ services:
       - ./acme-data:/data
       - ./certs:/certs
   cadvisor:
-    image: ghcr.io/google/cadvisor:latest
+    image: ghcr.io/google/cadvisor:v0.62.0
     restart: unless-stopped
     ports:
-      - "9090:8080"
+      - "${EXPORTERS_BIND_IP:-0.0.0.0}:9090:8080"
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
@@ -476,14 +476,13 @@ services:
       - /dev/disk:/dev/disk:ro
 
   node-exporter:
-    image: quay.io/prometheus/node-exporter:latest
+    image: quay.io/prometheus/node-exporter:v1.13.1
     restart: unless-stopped
     network_mode: host
-    ports:
-      - "9091:9091"
+    pid: host
     command:
       - "--path.rootfs=/host"
-      - "--web.listen-address=0.0.0.0:9091"
+      - "--web.listen-address=${EXPORTERS_BIND_IP:-0.0.0.0}:9091"
     volumes:
       - /:/host:ro,rslave
 
