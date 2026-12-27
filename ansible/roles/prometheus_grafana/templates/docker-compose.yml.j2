@@ -22,6 +22,11 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: {{ grafana_admin_password | to_json }}
+{% if grafana_smtp_enabled | bool %}
+    env_file:
+      - path: "{{ metrics_dir }}/grafana-smtp.ansible.env"
+        format: raw
+{% endif %}
     volumes:
       - grafana_data:/var/lib/grafana
       - "{{ metrics_dir }}/grafana/provisioning:/etc/grafana/provisioning:ro"

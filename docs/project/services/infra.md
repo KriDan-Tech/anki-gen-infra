@@ -1,5 +1,44 @@
 # infra
 
+## SMTP Grafana (metrics-2, 2026-12-27)
+
+Роль [prometheus_grafana](../../../ansible/roles/prometheus_grafana/) задаёт параметры в
+`defaults/main.yml`. SMTP выключен по умолчанию. Пример переопределений
+в inventory для `ecb-metrics` (замените адреса и задайте секрет через Vault):
+
+```yaml
+grafana_smtp_enabled: true
+grafana_smtp_host: "smtp.example.org:587"
+grafana_smtp_user: "grafana@example.org"
+grafana_smtp_password: "{{ vault_grafana_smtp_password }}"
+grafana_smtp_from_address: "grafana@example.org"
+grafana_smtp_from_name: "Grafana Monitoring"
+grafana_smtp_starttls_policy: "MandatoryStartTLS"
+grafana_smtp_skip_verify: false
+```
+
+Можно вместо ссылки на переменную зашифровать сам `grafana_smtp_password`
+через `ansible-vault encrypt_string --name grafana_smtp_password` с вводом через
+stdin. Не передавайте пароль в командной строке и не коммитьте его открытым.
+Если нужны клиентские сертификаты, пути должны быть доступны внутри Grafana;
+роль не доставляет сертификаты.
+
+По исходникам `tasks/main.yml` и шаблонам `grafana-smtp.env.j2` и
+`docker-compose.yml.j2` при включении SMTP только Grafana получает
+`{{ metrics_dir }}/grafana-smtp.ansible.env` через `env_file` с
+[`format: raw`](https://github.com/docker/compose/releases/tag/v2.30.0)
+(Compose ≥ 2.30.0). На узле пароль доступен в открытом виде в файле
+root:root 0600 и через Docker API. Значения однострочные. Не публикуйте
+вывод `docker compose config` или `docker inspect`.
+
+Если ранее настраивали SMTP вручную, перед переходом уберите только
+дублирующиеся настройки Grafana из Compose override. Роль не редактирует
+пользовательский override. Запуск из `ansible/`:
+`ansible-playbook playbooks/prometheus-grafana.yml --tags prometheus_grafana`.
+Текущий `recreate: always` пересоздаёт **оба** контейнера. Не меняйте проект
+Compose и не удаляйте именованный том `grafana_data`. Получателей задают
+в Grafana → Contact points → Email → Test. Отправка на сервере не проверялась.
+
 ## Внешние проверки Blackbox (metrics-2, 2026-12-27)
 
 В роли `prometheus_grafana` задача `Deploy prometheus config` использует

@@ -10,14 +10,42 @@
     - "{{ metrics_dir }}/prometheus"
     - "{{ metrics_dir }}/grafana/provisioning"
 
+- name: Validate Grafana SMTP configuration
+  ansible.builtin.assert:
+    that:
+      - metrics_dir is match('^/')
+      - grafana_smtp_host | length > 0
+      - grafana_smtp_host is match('^.+:[0-9]+$')
+      - grafana_smtp_from_address | length > 0
+      - grafana_smtp_starttls_policy in ['MandatoryStartTLS', 'OpportunisticStartTLS', 'NoStartTLS']
+      - (grafana_smtp_user | length == 0) == (grafana_smtp_password | length == 0)
+      - (grafana_smtp_cert_file | length == 0) == (grafana_smtp_key_file | length == 0)
+      - (grafana_smtp_host ~ grafana_smtp_user ~ grafana_smtp_password ~ grafana_smtp_from_address ~ grafana_smtp_from_name ~ grafana_smtp_starttls_policy ~ grafana_smtp_ehlo_identity ~ grafana_smtp_cert_file ~ grafana_smtp_key_file) is not search('[\r\n]')
+  no_log: true
+  diff: false
+  when: grafana_smtp_enabled | bool
+
+- name: Deploy Grafana SMTP environment
+  ansible.builtin.template:
+    src: grafana-smtp.env.j2
+    dest: "{{ metrics_dir }}/grafana-smtp.ansible.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+  when: grafana_smtp_enabled | bool
+
 - name: Deploy prometheus\grafana docker-compose file
   ansible.builtin.template:
     src: docker-compose.yml.j2
     dest: "{{ metrics_dir }}/docker-compose.yml"
     owner: root
     group: root
-    mode: "0644"
+    mode: "0600"
     validate: "docker compose -f %s config --quiet"
+  no_log: true
+  diff: false
 
 - name: Deploy prometheus config
   ansible.builtin.template:
@@ -41,3 +69,9 @@
     state: present
     pull: missing
     recreate: always
+
+- name: Remove managed Grafana SMTP environment when disabled
+  ansible.builtin.file:
+    path: "{{ metrics_dir }}/grafana-smtp.ansible.env"
+    state: absent
+  when: not (grafana_smtp_enabled | bool)
