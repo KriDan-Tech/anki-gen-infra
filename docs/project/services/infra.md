@@ -56,11 +56,36 @@ blackbox_targets:
     modules: [http_2xx, icmp]
   - host: devecb.tonzer.ru
     modules: [http_2xx, icmp]
+  - host: mail.ecb.tonzer.ru
+    modules: [http_403]
+  - host: ecb.tonzer.ru/billing-admin
+    modules: [http_403]
 ```
 
-Указывайте домен без схемы и непустой список модулей из примера.
+Указывайте домен без схемы. Путь допустим только для целей без ICMP.
+Если inventory задаёт `blackbox_targets`, он заменяет весь список.
+Для каждой HTTPS-цели выберите один модуль. Для почты и админки ожидается
+прямой ответ 403 с внешнего узла, без перехода по редиректам. Это проверка
+ограничения доступа, а не работоспособности приложения за ним. В nginx для
+`/billing-admin` действует `ADMIN_ALLOWED_CIDR` (`proxy/templates/default.conf.template`).
+
+До применения роли добавьте в существующий раздел `modules` внешнего
+[Blackbox Exporter v0.27.0](https://github.com/prometheus/blackbox_exporter/blob/v0.27.0/CONFIGURATION.md)
+соседний с `http_2xx` модуль и перечитайте конфигурацию экспортёра:
+
+```yaml
+  http_403:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+      valid_status_codes: [403]
+      follow_redirects: false
+      fail_if_not_ssl: true
+```
+
 Каждые 30 с Prometheus запрашивает у экспортёра проверку каждого выбранного
-модуля (тайм-аут опроса 12 с). Для `http_2xx` добавляется `https://`.
+модуля (тайм-аут опроса 12 с). Для `http_2xx` и `http_403` добавляется `https://`.
 В Grafana используйте `probe_success{job="blackbox-probe"}`, метки `instance`
 и `target` содержат цель, `protocol` — `https` или `icmp`. Значение 0 означает
 неуспешную пробу; `up` отражает успешность сбора метрик. Для отключения

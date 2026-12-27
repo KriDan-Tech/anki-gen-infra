@@ -1,7 +1,9 @@
 {% set blackbox_exporter = blackbox_exporter | default('10.44.0.2:9115') %}
 {% set blackbox_targets = blackbox_targets | default([
   {'host': 'ecb.tonzer.ru', 'modules': ['http_2xx', 'icmp']},
-  {'host': 'devecb.tonzer.ru', 'modules': ['http_2xx', 'icmp']}
+  {'host': 'devecb.tonzer.ru', 'modules': ['http_2xx', 'icmp']},
+  {'host': 'mail.ecb.tonzer.ru', 'modules': ['http_403']},
+  {'host': 'ecb.tonzer.ru/billing-admin', 'modules': ['http_403']}
 ]) %}
 {% include 'prometheus.yml.j2' %}
 {% if blackbox_targets %}
@@ -11,10 +13,10 @@
     scrape_timeout: 12s
     metrics_path: /probe
     static_configs:
-{% for target_config in blackbox_targets %}{% if 'http_2xx' in target_config.modules %}
+{% for target_config in blackbox_targets %}{% if 'http_2xx' in target_config.modules or 'http_403' in target_config.modules %}
       - targets: [{{ ('https://' ~ target_config.host) | to_json }}]
         labels:
-          __param_module: {{ 'http_2xx' | to_json }}
+          __param_module: {{ ('http_403' if 'http_403' in target_config.modules else 'http_2xx') | to_json }}
           protocol: {{ 'https' | to_json }}
 {% endif %}{% if 'icmp' in target_config.modules %}
       - targets: [{{ target_config.host | to_json }}]
